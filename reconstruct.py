@@ -60,6 +60,10 @@ NZ, NX, NT = 339, 38, 200
 PER_PARENT = 8
 WINDOW = 25
 
+# PER_PARENT = 20
+# WINDOW = 10
+FREQUENCY = PER_PARENT/.8
+
 numBF = max(config.BF)
 
 
@@ -501,6 +505,14 @@ def main():
                     )
 
 
+                    background_level = np.median(power[rr, i * PER_PARENT + j, 300:, :])
+
+                    power[rr, i * PER_PARENT + j] = power[rr, i * PER_PARENT + j] / max(
+                        background_level,
+                        np.finfo(np.float64).eps
+                    )
+
+
                 # =================================================
                 # Progress
                 # =================================================
@@ -658,7 +670,7 @@ def main():
         iq_frames_per_image=WINDOW,
         subimage_center_offsets_s=(
             np.arange(PER_PARENT) + 0.5
-        ) / 10,
+        ) / FREQUENCY,
         run_names=np.asarray(RUNS)
     )
 
@@ -747,7 +759,7 @@ def main():
                 BUTTERWORTH_ORDER,
 
             "filter":
-                "70-Hz Butterworth high-pass",
+                "Butterworth high-pass",
 
             "filter_method":
                 "sosfiltfilt",

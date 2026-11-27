@@ -7,6 +7,7 @@ import json
 import os
 
 import matplotlib
+matplotlib.use("MacOSX")
 
 matplotlib.use("Agg")
 matplotlib.rcParams["animation.ffmpeg_path"] = "/opt/homebrew/bin/ffmpeg"
@@ -40,15 +41,35 @@ def tmap(x):
         m,
         sd / np.sqrt(n),
         out=np.zeros_like(m),
-        where=(n >= 3) & (sd > 0),
+        where=(n >= 2) & (sd > 0),
     )
 
+def nan_gaussian_filter(image, sigma):
+    finite = np.isfinite(image)
+
+    numerator = gaussian_filter(
+        np.where(finite, image, 0),
+        sigma=sigma,
+        mode="nearest",
+    )
+
+    denominator = gaussian_filter(
+        finite.astype(np.float32),
+        sigma=sigma,
+        mode="nearest",
+    )
+
+    return np.divide(
+        numerator,
+        denominator,
+        out=np.full_like(numerator, np.nan),
+        where=denominator > 1e-6,
+    )
 
 def main():
     z = np.load(
         AN / "theta_analysis_results.npz"
     )
-
     t = z["observed_t"]
     anat = z["anatomical_lgn_mask"].astype(bool)
     ntr = len(z["trial_run_and_number"])
@@ -106,7 +127,8 @@ def main():
     ids = z["trial_run_and_number"]
     seq = z["power_trials"].astype(np.float32)
     grid = z["time_s"]
-
+    trial_time = z["trial_time"]
+    frequency = z["frequency"]
     # These are measured Intan stimulation rising edges, aligned to the
     # first trigger of each paired block. Use their pooled median in the
     # display rather than depicting the 8.2-s train as continuous sonication.
@@ -197,19 +219,19 @@ def main():
             / np.sqrt(nn)
         )
 
-        c10 = np.nanmean(
-            adj[:, :100],
+        c = np.nanmean(
+            adj[:, :int(frequency*trial_time)],
             1,
         )
 
-        i10 = np.nanmean(
-            adj[:, 100:],
+        i = np.nanmean(
+            adj[:, int(frequency*trial_time):],
             1,
         )
 
         test = ttest_rel(
-            i10,
-            c10,
+            i,
+            c,
         )
 
     else:
@@ -322,6 +344,51 @@ def main():
 
     plt.close(fig)
 
+    fig, ax = plt.subplots()
+
+    ax.pcolormesh(
+        t,
+        cmap="coolwarm",
+        vmin=-6,
+        vmax=6,
+        alpha=0.76,
+        shading="nearest",
+    )
+
+    
+    # Spatial scaling
+    ax.set_aspect("equal")
+
+    # Increase y goes downward
+    ax.invert_yaxis()
+
+    # Put x-axis ticks and labels on top
+    ax.xaxis.tick_top()
+    ax.xaxis.set_label_position("top")
+
+
+    # White ticks and axes
+    ax.tick_params(
+        axis="both",
+        colors="white",
+        labelcolor="white",
+    )
+
+    for spine in ax.spines.values():
+        spine.set_color("white")
+
+    # Optional axis labels
+    ax.set_xlabel("X", color="white")
+    ax.set_ylabel("Y", color="white")
+
+    # Make the area OUTSIDE the graph black
+    fig.patch.set_facecolor("black")
+    
+    fig.savefig(
+        AN / "test.png",
+        dpi=240,
+    )    
+    plt.close(fig)
     # ------------------------------------------------------------------
     # Trace and bar summary
     #
@@ -341,7 +408,7 @@ def main():
         )
 
         ax = axes[0]
-        a = grid < 10
+        a = grid < trial_time
         b = ~a
 
         ax.axvspan(
@@ -352,7 +419,7 @@ def main():
         )
 
         ax.axvspan(
-            10,
+            trial_time,
             18.4,
             color="#f2c94c",
             alpha=0.12,
@@ -391,7 +458,7 @@ def main():
         )
 
         ax.axvline(
-            10,
+            trial_time,
             color="#666",
             lw=1,
         )
@@ -403,7 +470,7 @@ def main():
         )
 
         ax.set(
-            xlim=(0, 20),
+            xlim=(0, trial_time*2),
             xlabel="Time (s)",
             ylabel="Run-adjusted biomarker CBV change (%)",
             title="Theta-burst fUSI Neurovascular Response: Subject H",
@@ -412,13 +479,13 @@ def main():
         ax.legend()
 
         vals = [
-            i10.mean(),
-            c10.mean(),
+            i.mean(),
+            c.mean(),
         ]
 
         errs = [
-            i10.std(ddof=1) / np.sqrt(len(i10)),
-            c10.std(ddof=1) / np.sqrt(len(c10)),
+            i.std(ddof=1) / np.sqrt(len(i)),
+            c.std(ddof=1) / np.sqrt(len(c)),
         ]
 
         ax = axes[1]
@@ -578,6 +645,7 @@ def main():
     # ------------------------------------------------------------------
 
     logs = z["log_change_trials"].astype(np.float32)
+    print(f"logs shape: {logs.shape}")
 
     geom = np.load(
         "outputs/hobbes20260831/lgn_roi/lgn_roi_mask.npz"
@@ -597,23 +665,30 @@ def main():
 
     tm = []
 
+    tm = np.full(
+        (len(grid),) + logs.shape[2:],
+        np.nan,
+        dtype=np.float32,
+    )
+
     for k in range(len(grid)):
 
-        arr = np.stack(
-            [
-                gaussian_filter(
-                    q,
-                    sigma=sigma,
-                    mode="nearest",
-                )
-                for q in logs[:, k]
-                if np.isfinite(q[0, 0])
-            ]
-        )
+        valid = [
+            q for q in logs[:, k]
+            if np.any(np.isfinite(q))
+        ]
 
-        tm.append(
-            tmap(arr)
-        )
+        if len(valid) == 0:
+            continue
+
+        arr = np.stack([
+            nan_gaussian_filter(q, sigma)
+            for q in valid
+        ])
+
+        tm[k] = tmap(arr)
+
+    
 
     tm = np.stack(tm)
 
@@ -650,7 +725,7 @@ def main():
     )
 
     writer = FFMpegWriter(
-        fps=10,
+        fps=frequency,
         codec="libx264",
         bitrate=5500,
         extra_args=[
@@ -703,14 +778,14 @@ def main():
 
             tr.axvspan(
                 0,
-                10,
+                trial_time,
                 color="blue",
                 alpha=0.08,
             )
 
             tr.axvspan(
-                10,
-                20,
+                trial_time,
+                trial_time*2,
                 color="red",
                 alpha=0.08,
             )
@@ -755,7 +830,7 @@ def main():
             )
 
             tr.set(
-                xlim=(0, 20),
+                xlim=(0, trial_time*2),
                 ylim=(0, 1),
                 yticks=[],
                 xlabel="Time (s)",
@@ -787,6 +862,35 @@ def main():
         "Saved movie:",
         movie,
     )
+
+
+    #----------------------------------------------------------
+    #   Calculating averate at activation area on either side of 
+    #   the pulses to determine difference 
+    #----------------------------------------------------------
+
+    peak = tm[122, :, :].copy()
+
+    # Loop through the row and column index numbers
+    for r in range(peak.shape[0]):
+        for c in range(peak.shape[1]):
+            if peak[r, c] > 5 and roi[r, c]:
+                peak[r, c] = 1
+            else:
+                peak[r, c] = 0
+
+    #print(f"pixelValue: {logs[13, :, 300, 30]}")
+    
+    avg_contralateral = np.nanmean(
+            logs[:, 20:24, :, :][..., peak == 1]
+        )
+
+    avg_ipsilateral = np.nanmean(
+            logs[:, 120:124, :, :][..., peak == 1]
+        )
+
+    print(f"avg_contralateral: {avg_contralateral}")
+    print(f"avg_ipsilateral: {avg_ipsilateral}")
 
     # ------------------------------------------------------------------
     # Save exploratory results

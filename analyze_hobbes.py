@@ -30,8 +30,17 @@ OUT.mkdir(parents=True, exist_ok=True)
 PD = ROOT / "reconstruction_10hz/power_doppler_10hz.npz"
 TIMING = config.OUTPUT_DIR / "design/selected_run_timing.npz"
 
-GRID = np.arange(0.05, 20, 0.1)
-CENTERS = (np.arange(8) + 0.5) / 10
+# PER_PARENT = 8
+# WINDOW = 25
+
+PER_PARENT = 20
+WINDOW = 10
+FREQUENCY = PER_PARENT/.8
+
+#GRID = np.arange(0.05, 20, 0.1)
+GRID = np.arange(1/(2*FREQUENCY), 20, 1/FREQUENCY)
+#CENTERS = (np.arange(8) + 0.5) / 10
+CENTERS = (np.arange(PER_PARENT) + .5) / FREQUENCY
 #RUN_LABELS = np.array([1, 2, 3])
 RUN_LABELS = config.RHS_IDENTIFIER
 n_runs = len(RUN_LABELS)
@@ -52,7 +61,7 @@ def nearest(samples, times):
     for k, g in enumerate(GRID):
         j = np.argmin(abs(times - g))
 
-        if abs(times[j] - g) <= 0.06:
+        if abs(times[j] - g) <= 0.02:
             out[k] = samples[j]
 
     return out
@@ -172,24 +181,42 @@ def main():
     p = np.load(PD)
 
     power = p["power_doppler"].astype(np.float32)
-
+    print(f"size of power: {power.shape}")
+    print(f"size of robustz: {p["whole_field_robust_z"].shape}")
     rz = (
         np.abs(p["whole_field_robust_z"])
-        .reshape(n_runs, n_PARENT, 8)
+        .reshape(n_runs, n_PARENT, PER_PARENT)
         .max(2)
     )
+
+    if(config.VERBOSE):
+        print("\n--- ARTIFACT DIAGNOSTICS ---")
+
+        for r in range(n_runs):
+            print(f"\nRun: {RUN_LABELS[r]}")
+            print(f"Max |robust z|: {np.nanmax(rz[r]):.3f}")
+            print(f"Frames with |robust z| >= 5: {np.sum(rz[r] >= 5)}")
+            print(f"Frames with |robust z| >= 10: {np.sum(rz[r] >= 10)}")
+
+            print("\nFirst 30 robust z values:")
+            print(np.round(rz[r, :30], 2))
+
+            print("\nFrames exceeding threshold (1-based):")
+            print(np.flatnonzero(rz[r] >= 5) + 1)
 
     timing = np.load(TIMING)
 
     fu = timing["fusi_ttl_s"]
+    print(f"shape of fu: {fu.shape}")
+    
     blocks = timing["block_pulse_ttl_s"]
 
     reject = {}
     keep = np.ones((n_runs, n_PARENT), bool)
     artifact_frames = {}
-
+    Z_THRESHOLD = 5
     for r in range(n_runs):
-        frames = np.flatnonzero(rz[r] >= 5) + 1
+        frames = np.flatnonzero(rz[r] >= Z_THRESHOLD) + 1
 
         artifact_frames[
             RUN_LABELS[r]
@@ -214,12 +241,30 @@ def main():
     base = np.stack(
         [
             np.median(
-                power[r, :80],
+                power[r, :10*PER_PARENT],
                 axis=0,
             )
             for r in range(n_runs)
         ]
     )
+    if (config.VERBOSE):
+        print("\n--- DEBUG: input dimensions ---")
+        print("RUN_LABELS:", RUN_LABELS)
+        print("n_runs:", n_runs)
+        print("n_PARENT:", n_PARENT)
+        print("power shape:", power.shape)
+        print("fu shape:", fu.shape)
+        print("blocks shape:", blocks.shape)
+        print("keep shape:", keep.shape)
+
+        print("\n--- DEBUG: rejected trials ---")
+        for r in range(n_runs):
+            print(
+                f"Run {RUN_LABELS[r]}: "
+                f"rejected trials = {reject[r]}, "
+                f"number rejected = {len(reject[r])}, "
+                f"kept parent frames = {keep[r].sum()}"
+            )
 
     seqs = []
     logs = []
@@ -233,7 +278,7 @@ def main():
 
         parent = np.repeat(
             np.arange(n_PARENT),
-            8,
+            PER_PARENT,
         )
 
         for tr in range(1, 16):
@@ -292,6 +337,7 @@ def main():
     logs = np.stack(logs)
     ids = np.asarray(ids)
     pulse_rel = np.stack(pulse_rel)
+    pulses = np.nanmedian(pulse_rel, axis=0)
 
     roi0 = np.load(
         "outputs/hobbes20260831/ttl_aligned_corrected/"
@@ -316,8 +362,9 @@ def main():
         geom["native_depth_mm"][:, 0],
     )
 
-    sigma_mm = 0.5 / 2.354820045
-
+    #sigma_mm = 0.5 / 2.354820045
+    sigma_mm = 5 / 2.354820045
+    print(f"sigma_mm: {sigma_mm}")
     sigma = (
         sigma_mm / abs(np.median(np.diff(zn))),
         sigma_mm / abs(np.median(np.diff(xn))),
@@ -325,14 +372,16 @@ def main():
 
     smooth = np.full_like(logs, np.nan)
 
-    for i in range(len(logs)):
-        for k in range(len(GRID)):
-            if np.isfinite(logs[i, k, 0, 0]):
-                smooth[i, k] = gaussian_filter(
-                    logs[i, k],
-                    sigma=sigma,
-                    mode="nearest",
-                )
+    # for i in range(len(logs)):
+    #     for k in range(len(GRID)):
+    #         if np.isfinite(logs[i, k, 0, 0]):
+    #             smooth[i, k] = gaussian_filter(
+    #                 logs[i, k],
+    #                 sigma=sigma,
+    #                 mode="nearest",
+    #             )
+
+    smooth = logs
 
     contra = np.nanmean(
         smooth[:, :100],
@@ -517,6 +566,18 @@ def main():
         constrained_layout=True,
     )
 
+    # Black background with white text/borders
+    fig.patch.set_facecolor("black")
+    ax.set_facecolor("black")
+
+    for spine in ax.spines.values():
+        spine.set_color("white")
+
+    ax.tick_params(axis="both", colors="white")
+    ax.xaxis.label.set_color("white")
+    ax.yaxis.label.set_color("white")
+    ax.title.set_color("white")
+
     a = GRID < 10
     b = ~a
 
@@ -552,45 +613,63 @@ def main():
         label="Ipsilateral",
     )
 
-    for x in np.arange(0, 8.21, 0.2):
-        ax.axvspan(
-            x,
-            x + 0.02,
-            color="#f2c94c",
-            alpha=0.35,
-        )
+    # for x in np.arange(0, 8.21, 0.2):
+    #     ax.axvspan(
+    #         x,
+    #         x + 0.02,
+    #         color="#f2c94c",
+    #         alpha=0.35,
+    #     )
 
-    for x in np.arange(10, 18.21, 0.2):
+    # for x in np.arange(10, 18.21, 0.2):
+    #     ax.axvspan(
+    #         x,
+    #         x + 0.02,
+    #         color="#f2c94c",
+    #         alpha=0.35,
+    #     )
+    for pulse in pulses:
         ax.axvspan(
-            x,
-            x + 0.02,
+            pulse,
+            pulse + 0.02,
             color="#f2c94c",
-            alpha=0.35,
+            alpha=0.9,
+            #zorder=0,
         )
 
     ax.axhline(
         0,
-        color="#888",
+        color="white",
         lw=0.8,
     )
 
     ax.axvline(
         10,
-        color="#555",
+        color="white",
         lw=1,
     )
 
     ax.set(
         xlim=(0, 20),
         xlabel="Time (s)",
-        ylabel="Run-adjusted anatomical LGN CBV change (%)",
-        title="Theta-burst fUSI response: Subject H",
+        ylabel="LGN CBV change (%)",
+        title="fUSI response",
     )
 
-    ax.legend()
+    ax.set_xlabel("Time (s)", fontsize=16)
+    ax.set_ylabel("LGN CBV change (%)", fontsize=16)
+    ax.set_title("fUSI response", fontsize=16)
+
+    #ax.legend()
+    legend = ax.legend()
+    legend.get_frame().set_facecolor("black")
+    legend.get_frame().set_edgecolor("white")
+
+    for text in legend.get_texts():
+        text.set_color("white")
 
     fig.savefig(
-        OUT / "anatomical_lgn_cbv_trace.png",
+        OUT / "anatomical_lgn_cbv_trace_black.png",
         dpi=240,
     )
 
@@ -680,12 +759,29 @@ def main():
 
     plt.close(fig)
 
+    # Align each run to GRID relative to its first fUSI TTL.
+    base_log = []
+    #print(f"fu: {fu[1, 0:10]}")
+    for r in range(n_runs):
+        child = (fu[r, 0:10, None] + CENTERS).ravel()
+        run_relative_times = child - fu[r, 0]
+
+        aligned_power = nearest(power[r], run_relative_times)
+
+        base_log.append(
+            np.log10(np.maximum(aligned_power[:int(10*FREQUENCY)], 1e-30))
+            - np.log10(np.maximum(base[r], 1e-30))
+        )
+
+    base_log = np.stack(base_log).astype(np.float32)
+
     np.savez_compressed(
         OUT / "theta_analysis_results.npz",
         time_s=GRID,
         trial_run_and_number=ids,
         pulse_times_s=pulse_rel,
         power_trials=seqs,
+        base_log = base_log,
         log_change_trials=logs,
         anatomical_lgn_mask=anatomical,
         anatomical_lgn_cbv_trials=adj,

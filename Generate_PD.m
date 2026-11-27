@@ -26,7 +26,7 @@ close all;
 % BF FILE PATH
 % ==================================================
 
-bfPath = "/Users/jpalmer/Downloads/Hobbes Oct 9th 2026/Acq_2026_10_09_12_12_53/P7-4__BF_214.bin";
+bfPath = "/Users/jpalmer/Library/CloudStorage/Box-Box/Functional Ultrasound/data/Calvin September 14th 2026 FUSfUSI/Acq_2026_09_14_10_41_25/Acq_2026_09_14_10_42_02/Acq_2026_09_14_10_46_14/P7-4__BF_061.bin";
 
 
 %% ==================================================

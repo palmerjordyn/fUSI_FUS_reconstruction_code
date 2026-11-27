@@ -65,19 +65,15 @@ def read_take(source, acquisition_index, is_zip):
             n
             for n in source.namelist()
             if (
-                f"Hobbes{config.DATE}/" in n
-                and identifier in Path(n).name
+                identifier in Path(n).name
                 and n.endswith(".rhs")
             )
         )
 
-
     else:
-        eeg_dir = source / f"Hobbes{config.DATE}"
-
         names = sorted(
             p
-            for p in eeg_dir.rglob("*.rhs")
+            for p in source.rglob("*.rhs")
             if (
                 p.is_file()
                 and identifier in p.name
@@ -149,7 +145,7 @@ def trains(edges):
     )
 
     length = len(groups[2])
-    LEN_GROUPS = length
+
 
     if config.VERBOSE:
         print("Group lengths:")
@@ -201,14 +197,14 @@ def main():
                 plt.figure(figsize=(12, 3))
 
                 plt.vlines(
-                    e0[(e0 >= 150) & (e0 <= 200)],
+                    e0[(e0 >= 0) & (e0 <= 100)],
                     0,
                     1,
                     label="FUS"
                 )
 
                 plt.vlines(
-                    fu[(fu >= 150) & (fu <= 200)],
+                    fu[(fu >= 0) & (fu <= 100)],
                     1,
                     2,
                     label="fUSI"
@@ -221,10 +217,13 @@ def main():
                 plt.show()
 
             groups = trains(e0)
-
-            if len(groups) != 30 or len(fu) != config.BF[i]:
+            #print(f"groups: {round(groups[1][0] - groups[0][0])}\n")
+            fu = fu[0:config.BF[i]]
+            #if len(groups) != 30 or len(fu) != config.BF[i]:
+            if len(fu) != config.BF[i]:
                 raise RuntimeError(
                     f"take {take}: groups={len(groups)}, "
+                    f"BF files = {config.BF[i]}, "
                     f"fUSI={len(fu)}"
                 )
 
@@ -267,12 +266,16 @@ def main():
         if config.ZIP:
             source.close()
 
+    all_fusi = [x - .8 for x in all_fusi]
+
     np.savez_compressed(
         OUT / "selected_run_timing.npz",
         take_numbers=np.asarray(config.RHS_IDENTIFIER),
         acquisition_names=np.asarray(config.ACQS),
         fusi_ttl_s=np.stack(all_fusi),
         block_pulse_ttl_s=np.stack(all_pulses),
+        s_per_trial = round(groups[1][0] - groups[0][0]),
+        trials = len(groups)
     )
 
     summary = {
@@ -284,7 +287,7 @@ def main():
         ),
         "pairs_per_run": 15,
         "blocks_per_run": 30,
-        "recorded_stimulation_edges_per_block": LEN_GROUPS,
+        "recorded_stimulation_edges_per_block": len(groups[2]),
         "note": "no note",
         "runs": summ,
     }

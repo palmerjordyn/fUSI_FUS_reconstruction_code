@@ -13,7 +13,7 @@ CODE_DIR = Path(__file__).resolve().parent
 SCRIPTS = [
     "parse_hobbes_design.py",
     "reconstruct.py",
-    "analyze_hobbes.py",
+    "analyze_hobbes_all.py",
     "make_biomarker.py",
     "make_anatomical_lgn_movie.py",
 ]

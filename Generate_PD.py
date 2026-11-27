@@ -8,46 +8,36 @@ from matplotlib.widgets import Slider
 
 # ==================================================
 # DATA SOURCE
-#
-# Set DATA_SOURCE to either:
-#
-#   1. A ZIP file
-#   2. A folder containing the extracted data
 # ==================================================
 
 # DATA_SOURCE = Path(
 #     "/Users/jpalmer/Desktop/FUSI/HobbesfusiFUSAug312026.zip"
 # )
-# Example if using an extracted folder instead:
-#
+
 DATA_SOURCE = Path(
-    "/Users/jpalmer/Downloads/Hobbes Oct 5th 2026-selected"
+    "/Users/jpalmer/Downloads/hobbes_20261106.zip"
 )
-
-
+#/System/Volumes/Data/v/raid1b/backup/jpalmer/FUS/HobbesfusiFUSAug312026         Acq_2026_08_31_14_46_09
+#/System/Volumes/Data/v/raid1b/backup/jpalmer/FUS/HobbesFusiFusSeptember16th2026/Acq_2026_09_16_10_22_12
+#/System/Volumes/Data/v/raid1b/backup/jpalmer/FUS/HobbesOct9th2026/Acq_2026_10_09_12_12_53
 # ==================================================
 # ACQUISITION AND BF NUMBER
-#
-# Enter the acquisition and BF number here.
-#
-# The code will search the ENTIRE ZIP/folder for
-# the first matching BF file.
 # ==================================================
 
-ACQUISITION = "Acq_2026_10_05_10_58_30"
-
-BF_NUMBER = 31
+ACQUISITION = "Acq_2026_11_06_12_04_00"
+BF_NUMBER = 5
 
 
 # ==================================================
-# Do you want to Save the images?
-# If true, fill out date
+# SAVE SETTINGS
 # ==================================================
+
 Save = True
-DATE = "20261005"
+DATE = "20261106"
+
 
 # ==================================================
-# Expected BF filename
+# EXPECTED BF FILENAME
 # ==================================================
 
 BF_FILENAME = f"P7-4__BF_{BF_NUMBER:03d}.bin"
@@ -60,24 +50,12 @@ BF_FILENAME = f"P7-4__BF_{BF_NUMBER:03d}.bin"
 CODE_DIR = Path(__file__).resolve().parent
 BASE_DIR = CODE_DIR.parent
 
-OUTPUT_DIR = (
-    BASE_DIR
-    / "fUSI_FUS_output"
-    / "PDs"
-)
+OUTPUT_DIR = BASE_DIR / "fUSI_FUS_output" / "PDs"
 
 if Save:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
-
-# ==================================================
-# Find BF file
-#
-# Searches recursively through the entire ZIP or
-# folder. The exact surrounding folder structure
-# does not matter.
-# ==================================================
 # ==================================================
 # FIND BF FILE
 # ==================================================
@@ -103,30 +81,25 @@ def find_bf_file(data_source, acquisition, bf_filename):
                 normalized = name.replace("\\", "/")
                 parts = normalized.strip("/").split("/")
 
-                # Find the acquisition folder anywhere in the ZIP.
                 if acquisition not in parts:
                     continue
 
-                # Match the BF filename at any nesting depth.
                 if parts[-1] == bf_filename:
                     matches.append(name)
 
             if not matches:
                 raise FileNotFoundError(
-                    f"\nCould not find BF file.\n"
-                    f"Acquisition: {acquisition}\n"
-                    f"BF file:     {bf_filename}\n"
-                    f"ZIP:         {data_source}"
+                    f"Could not find {bf_filename} "
+                    f"inside acquisition {acquisition} in {data_source}"
                 )
 
             matches.sort()
 
-            print("\nFound BF file:")
-            print(f"  {matches[0]}")
+            print(f"\nFound BF file: {matches[0]}")
 
             if len(matches) > 1:
                 print(
-                    f"\nWarning: found {len(matches)} matching files. "
+                    f"Warning: found {len(matches)} matching files. "
                     "Using the first match."
                 )
 
@@ -144,56 +117,44 @@ def find_bf_file(data_source, acquisition, bf_filename):
         print(f"Searching acquisition: {acquisition}")
         print(f"Searching for BF file: {bf_filename}")
 
-        # Locate acquisition directories anywhere under DATA_SOURCE.
         acquisition_dirs = [
             path for path in data_source.rglob(acquisition)
             if path.is_dir()
         ]
 
-        # Also allow DATA_SOURCE itself to be the acquisition folder.
         if data_source.name == acquisition:
             acquisition_dirs.insert(0, data_source)
 
         if not acquisition_dirs:
             raise FileNotFoundError(
-                f"\nCould not find acquisition folder.\n"
-                f"Acquisition: {acquisition}\n"
-                f"Folder:      {data_source}"
+                f"Could not find acquisition folder {acquisition} "
+                f"under {data_source}"
             )
 
-        # Search recursively within every matching acquisition folder.
         for acquisition_dir in acquisition_dirs:
 
             for path in acquisition_dir.rglob(bf_filename):
+
                 if path.is_file():
                     matches.append(path)
 
         if not matches:
             raise FileNotFoundError(
-                f"\nCould not find BF file inside the acquisition folder.\n"
-                f"Acquisition: {acquisition}\n"
-                f"BF file:     {bf_filename}\n"
-                f"Folder:      {data_source}"
+                f"Could not find {bf_filename} inside acquisition "
+                f"{acquisition} under {data_source}"
             )
 
         matches.sort(key=lambda path: str(path))
 
-        print("\nFound BF file:")
-        print(f"  {matches[0]}")
+        print(f"\nFound BF file: {matches[0]}")
 
         if len(matches) > 1:
             print(
-                f"\nWarning: found {len(matches)} matching files. "
+                f"Warning: found {len(matches)} matching files. "
                 "Using the first match."
             )
 
-        raw = matches[0].read_bytes()
-
-        return raw, matches[0]
-
-    # --------------------------------------------------
-    # INVALID DATA SOURCE
-    # --------------------------------------------------
+        return matches[0].read_bytes(), matches[0]
 
     else:
 
@@ -203,37 +164,52 @@ def find_bf_file(data_source, acquisition, bf_filename):
         )
 
 
+# ==================================================
+# SELECT A POINT INSIDE AN IMAGE AXES
+# ==================================================
 
 def select_point_on_axes(fig, ax, prompt):
-    """Select a point only when clicking inside the image axes."""
+
     selected_point = []
 
     print(prompt)
 
     def on_click(event):
-        # Ignore slider clicks and clicks outside the image.
+
         if event.inaxes is not ax:
             return
 
-        if event.button == 1 and event.xdata is not None and event.ydata is not None:
+        if (
+            event.button == 1
+            and event.xdata is not None
+            and event.ydata is not None
+        ):
             selected_point.append((event.xdata, event.ydata))
 
-    callback_id = fig.canvas.mpl_connect("button_press_event", on_click)
+    callback_id = fig.canvas.mpl_connect(
+        "button_press_event",
+        on_click
+    )
 
     try:
+
         while not selected_point and plt.fignum_exists(fig.number):
             plt.pause(0.05)
+
     finally:
+
         fig.canvas.mpl_disconnect(callback_id)
 
     if not selected_point:
-        raise RuntimeError("Figure closed before a point was selected.")
+        raise RuntimeError(
+            "Figure was closed before an ROI point was selected."
+        )
 
     return selected_point[0]
 
 
 # ==================================================
-# Find and read requested BF file
+# FIND AND READ BF FILE
 # ==================================================
 
 raw, found_file = find_bf_file(
@@ -244,7 +220,7 @@ raw, found_file = find_bf_file(
 
 
 # ==================================================
-# Convert binary data to complex IQ
+# CONVERT BINARY DATA TO COMPLEX IQ
 # ==================================================
 
 data = np.frombuffer(
@@ -254,7 +230,7 @@ data = np.frombuffer(
 
 
 # ==================================================
-# Expected dimensions
+# EXPECTED DIMENSIONS
 # ==================================================
 
 NZ = 339
@@ -262,7 +238,6 @@ NX = 38
 NT = 200
 
 expected = NZ * NX * NT
-
 
 if data.size != expected:
 
@@ -273,7 +248,7 @@ if data.size != expected:
 
 
 # ==================================================
-# Reshape into Z × X × time
+# RESHAPE INTO Z x X x TIME
 # ==================================================
 
 cube = data.reshape(
@@ -285,17 +260,12 @@ print("Loaded cube:", cube.shape)
 
 
 # ==================================================
-# Butterworth high-pass filter parameters
+# BUTTERWORTH HIGH-PASS FILTER PARAMETERS
 # ==================================================
 
-fs = 250       # Sampling frequency [Hz]
-cutoff = 30    # High-pass cutoff [Hz]
+fs = 250
+cutoff = 30
 order = 4
-
-
-# ==================================================
-# Create Butterworth filter
-# ==================================================
 
 B, A = butter(
     order,
@@ -309,16 +279,14 @@ print("A =", A)
 
 
 # ==================================================
-# Subtract first frame from all frames
+# SUBTRACT FIRST FRAME FROM ALL FRAMES
 # ==================================================
 
 cube = cube - cube[:, :, 0][:, :, np.newaxis]
 
 
 # ==================================================
-# Apply Butterworth filter to every pixel
-#
-# axis=2 is the temporal/IQ dimension
+# APPLY BUTTERWORTH FILTER
 # ==================================================
 
 filtered = lfilter(
@@ -332,18 +300,16 @@ print("Filtered cube:", filtered.shape)
 
 
 # ==================================================
-# Generate power-Doppler images
+# GENERATE EIGHT INDIVIDUAL PD IMAGES
 # ==================================================
 
 WINDOW = 25
-
 N_IMAGES = NT // WINDOW
 
 power_doppler = np.empty(
     (N_IMAGES, NZ, NX),
     dtype=np.float32
 )
-
 
 for i in range(N_IMAGES):
 
@@ -352,21 +318,31 @@ for i in range(N_IMAGES):
 
     q = filtered[:, :, start:end]
 
-    # Sum squared magnitude over the 25 IQ frames
     power_doppler[i] = np.sum(
         np.abs(q) ** 2,
         axis=2
     )
 
-
-print(
-    "Power Doppler shape:",
-    power_doppler.shape
-)
+print("Power Doppler shape:", power_doppler.shape)
 
 
 # ==================================================
-# Convert power Doppler to dB
+# CREATE COMPOSITE PD IMAGE FROM ALL 200 FRAMES
+# ==================================================
+
+# Sum the power from all eight 25-frame PD images.
+# The resulting image represents all 200 IQ frames.
+
+composite_power = np.sum(
+    power_doppler,
+    axis=0
+)
+
+print("Composite PD shape:", composite_power.shape)
+
+
+# ==================================================
+# CONVERT INDIVIDUAL PD IMAGES TO dB
 # ==================================================
 
 power_doppler_safe = np.maximum(
@@ -380,7 +356,21 @@ power_db = 10 * np.log10(
 
 
 # ==================================================
-# Display all 8 PD images with adjustable dB scale
+# CONVERT COMPOSITE IMAGE TO dB
+# ==================================================
+
+composite_power_safe = np.maximum(
+    composite_power,
+    1e-12
+)
+
+composite_db = 10 * np.log10(
+    composite_power_safe / np.max(composite_power_safe)
+)
+
+
+# ==================================================
+# DISPLAY THE EIGHT INDIVIDUAL PD IMAGES
 # ==================================================
 
 fig, axes = plt.subplots(
@@ -389,7 +379,6 @@ fig, axes = plt.subplots(
     figsize=(14, 7)
 )
 
-# Leave room at the bottom for the slider
 fig.subplots_adjust(
     bottom=0.22,
     top=0.82,
@@ -397,11 +386,9 @@ fig.subplots_adjust(
     right=0.92
 )
 
-# Initial brightness limits
 vmin = -40
 vmax = 0
 
-# Display all images using the same dB scale
 images = []
 
 for i, ax in enumerate(axes.flat):
@@ -417,21 +404,19 @@ for i, ax in enumerate(axes.flat):
     images.append(im)
 
     ax.set_title(
-        f"PD {i + 1} "
-        f"(IQ frames {i * 25 + 1}–{(i + 1) * 25})"
+        f"PD {i + 1}\n"
+        f"Frames {i * 25 + 1}–{(i + 1) * 25}"
     )
 
     ax.set_xlabel("X")
     ax.set_ylabel("Z")
 
-# Add a colorbar
-cbar = fig.colorbar(
+fig.colorbar(
     images[-1],
     ax=axes,
     label="Power (dB)"
 )
 
-# Add the brightness slider along the bottom of the figure
 slider_ax = fig.add_axes([0.20, 0.08, 0.60, 0.035])
 
 brightness_slider = Slider(
@@ -443,7 +428,7 @@ brightness_slider = Slider(
     valstep=1
 )
 
-# Update all images when the slider moves
+
 def update_brightness(value):
 
     for im in images:
@@ -454,16 +439,15 @@ def update_brightness(value):
 
     fig.canvas.draw_idle()
 
+
 brightness_slider.on_changed(update_brightness)
 
-# Figure title
 fig.suptitle(
     f"{BF_FILENAME} — Butterworth High-Pass Power Doppler\n"
     f"{ACQUISITION}",
     fontsize=16
 )
 
-# Display the images without blocking the ROI workflow
 plt.show(block=False)
 
 
@@ -472,39 +456,34 @@ plt.show(block=False)
 # ==================================================
 
 print("\n========================================")
-print("ROI ANALYSIS")
+print("ROI ANALYSIS — COMPOSITE PD")
 print("========================================")
 
 
-# --------------------------------------------------
-# Ask for ROI radius
-# --------------------------------------------------
+# ==================================================
+# ENTER ROI RADIUS
+# ==================================================
 
 radius = float(
     input("\nEnter ROI radius in pixels: ")
 )
 
 if radius <= 0:
-
     raise ValueError(
         "ROI radius must be greater than zero."
     )
 
 
-
 # ==================================================
-# Individual PD image with its own brightness slider
+# DISPLAY COMPOSITE PD IMAGE FOR ROI SELECTION
 # ==================================================
 
 fig_roi, ax_roi = plt.subplots(figsize=(7, 7))
 
-# Leave room below the image for the slider.
 fig_roi.subplots_adjust(bottom=0.20)
 
-roi_image_index = 2  # 0 = PD 1, 1 = PD 2, etc.
-
 roi_image = ax_roi.imshow(
-    power_db[roi_image_index],
+    composite_db,
     cmap="gray",
     vmin=vmin,
     vmax=0,
@@ -513,12 +492,20 @@ roi_image = ax_roi.imshow(
 
 ax_roi.set_xlabel("X")
 ax_roi.set_ylabel("Z")
+
 ax_roi.set_title(
-    f"PD {roi_image_index + 1} — Click center of SIGNAL ROI"
+    "Composite PD — All 200 IQ Frames\n"
+    "Click center of SIGNAL ROI"
 )
 
-# Slider axes
-roi_slider_ax = fig_roi.add_axes([0.20, 0.07, 0.65, 0.035])
+
+# ==================================================
+# COMPOSITE IMAGE BRIGHTNESS SLIDER
+# ==================================================
+
+roi_slider_ax = fig_roi.add_axes(
+    [0.20, 0.07, 0.65, 0.035]
+)
 
 roi_brightness_slider = Slider(
     ax=roi_slider_ax,
@@ -529,59 +516,24 @@ roi_brightness_slider = Slider(
     valstep=1
 )
 
+
 def update_roi_brightness(value):
-    roi_image.set_clim(vmin=value, vmax=0)
+
+    roi_image.set_clim(
+        vmin=value,
+        vmax=0
+    )
+
     fig_roi.canvas.draw_idle()
+
 
 roi_brightness_slider.on_changed(update_roi_brightness)
 
 plt.show(block=False)
 
 
-
 # ==================================================
-# Helper: Select a point only inside the image axes
-# ==================================================
-
-def select_point_on_axes(fig, ax, prompt):
-    selected_point = []
-
-    print(prompt)
-
-    def on_click(event):
-        # Ignore clicks on the slider or anywhere outside the image.
-        if event.inaxes is not ax:
-            return
-
-        # Only accept left-clicks with valid image coordinates.
-        if (
-            event.button == 1
-            and event.xdata is not None
-            and event.ydata is not None
-        ):
-            selected_point.append((event.xdata, event.ydata))
-
-    callback_id = fig.canvas.mpl_connect(
-        "button_press_event",
-        on_click
-    )
-
-    try:
-        while not selected_point and plt.fignum_exists(fig.number):
-            plt.pause(0.05)
-    finally:
-        fig.canvas.mpl_disconnect(callback_id)
-
-    if not selected_point:
-        raise RuntimeError(
-            "Figure was closed before an ROI point was selected."
-        )
-
-    return selected_point[0]
-
-
-# ==================================================
-# Select SIGNAL ROI
+# SELECT SIGNAL ROI
 # ==================================================
 
 signal_x, signal_z = select_point_on_axes(
@@ -589,6 +541,10 @@ signal_x, signal_z = select_point_on_axes(
     ax_roi,
     "\nClick the center of the SIGNAL ROI inside the image."
 )
+
+# signal_x = 27.69
+# signal_z = 300.64
+
 
 print(
     f"Signal ROI center: "
@@ -598,35 +554,31 @@ print(
 
 
 # ==================================================
-# Draw SIGNAL ROI
+# DRAW SIGNAL ROI
 # ==================================================
 
 signal_circle = plt.Circle(
     (signal_x, signal_z),
     radius,
     fill=False,
-    linewidth=2
+    color="yellow",
+    linewidth=2,
+    label="Signal ROI"
 )
 
 ax_roi.add_patch(signal_circle)
-fig_roi.canvas.draw_idle()
-
-
-# ==================================================
-# Select BACKGROUND ROI
-# ==================================================
-
-ax_roi.set_title(
-    f"PD {roi_image_index + 1} — Click center of BACKGROUND ROI"
-)
 
 fig_roi.canvas.draw_idle()
 
-background_x, background_z = select_point_on_axes(
-    fig_roi,
-    ax_roi,
-    "\nClick the center of the BACKGROUND ROI inside the image."
-)
+
+
+
+# ==================================================
+# USE HARDCODED BACKGROUND ROI
+# ==================================================
+
+background_x = 29
+background_z = 330
 
 print(
     f"Background ROI center: "
@@ -634,36 +586,31 @@ print(
     f"Z = {background_z:.2f}"
 )
 
-
-# ==================================================
-# Draw BACKGROUND ROI
-# ==================================================
-
+# Draw the background ROI on the composite image.
 background_circle = plt.Circle(
     (background_x, background_z),
     radius,
     fill=False,
-    linewidth=2
+    color="cyan",
+    linewidth=2,
+    label="Background ROI"
 )
 
 ax_roi.add_patch(background_circle)
 
 ax_roi.set_title(
-    f"PD {roi_image_index + 1} — Signal and Background ROIs"
+    "Composite PD — Signal and Background ROIs"
 )
+
+ax_roi.legend(loc="lower right")
 
 fig_roi.canvas.draw_idle()
 
-
 # ==================================================
-# Create circular ROI masks
+# CREATE CIRCULAR ROI MASKS
 # ==================================================
 
-z_grid, x_grid = np.ogrid[
-    :NZ,
-    :NX
-]
-
+z_grid, x_grid = np.ogrid[:NZ, :NX]
 
 signal_mask = (
     (x_grid - signal_x) ** 2
@@ -671,7 +618,6 @@ signal_mask = (
     (z_grid - signal_z) ** 2
     <= radius ** 2
 )
-
 
 background_mask = (
     (x_grid - background_x) ** 2
@@ -682,19 +628,16 @@ background_mask = (
 
 
 # ==================================================
-# Extract signal and background values
+# EXTRACT LINEAR POWER VALUES FROM COMPOSITE IMAGE
 # ==================================================
 
-# Use LINEAR power values for the statistics,
-# not the dB-converted image.
+signal_values = composite_power[signal_mask]
 
-signal_values = power_doppler[0][signal_mask]
-
-background_values = power_doppler[0][background_mask]
+background_values = composite_power[background_mask]
 
 
 # ==================================================
-# Compute ROI statistics
+# COMPUTE ROI STATISTICS
 # ==================================================
 
 usignal = np.mean(signal_values)
@@ -705,16 +648,17 @@ stdb = np.std(background_values)
 
 
 # ==================================================
-# Compute SNR
+# COMPUTE SNR
 # ==================================================
 
+# Retains the SNR definition used in the original script.
 SNRdB = 20 * np.log10(
     usignal / stdb
 )
 
 
 # ==================================================
-# Compute CNR
+# COMPUTE CNR
 # ==================================================
 
 CNRdB = 20 * np.log10(
@@ -727,11 +671,11 @@ CNRdB = 20 * np.log10(
 
 
 # ==================================================
-# Print ROI results
+# PRINT ROI RESULTS
 # ==================================================
 
 print("\n========================================")
-print("ROI RESULTS")
+print("ROI RESULTS — COMPOSITE PD")
 print("========================================")
 
 print("\nSignal ROI")
@@ -761,59 +705,52 @@ print("========================================")
 
 
 # ==================================================
-# Keep both windows open
-# ==================================================
-
-
-
-# ==================================================
-# SAVE INDIVIDUAL PD IMAGE
+# SAVE COMPOSITE PD IMAGE WITH SNR AND CNR
 # ==================================================
 
 if Save:
 
-    # Save the selected individual PD image at -60 to 0 dB.
     save_fig, save_ax = plt.subplots(figsize=(7, 7))
 
     save_ax.imshow(
-        power_db[roi_image_index],
+        composite_db,
         cmap="gray",
         vmin=-60,
         vmax=0,
         aspect="equal"
     )
 
-    # # Draw the signal and background ROIs.
-    # save_ax.add_patch(
-    #     plt.Circle(
-    #         (signal_x, signal_z),
-    #         radius,
-    #         fill=False,
-    #         color="yellow",
-    #         linewidth=2,
-    #         label="Signal ROI"
-    #     )
-    # )
+    # Draw the signal and background ROIs.
+    save_ax.add_patch(
+        plt.Circle(
+            (signal_x, signal_z),
+            radius,
+            fill=False,
+            color="yellow",
+            linewidth=2,
+            label="Signal ROI"
+        )
+    )
 
-    # save_ax.add_patch(
-    #     plt.Circle(
-    #         (background_x, background_z),
-    #         radius,
-    #         fill=False,
-    #         color="cyan",
-    #         linewidth=2,
-    #         label="Background ROI"
-    #     )
-    # )
+    save_ax.add_patch(
+        plt.Circle(
+            (background_x, background_z),
+            radius,
+            fill=False,
+            color="cyan",
+            linewidth=2,
+            label="Background ROI"
+        )
+    )
 
     save_ax.set_xlabel("X")
     save_ax.set_ylabel("Z")
 
-    # Include the ROI statistics on the saved image.
     save_ax.text(
-        0.2,
+        0.03,
         0.97,
-        f"SNR: {SNRdB:.3f} dB\nCNR: {CNRdB:.3f} dB",
+        f"SNR: {SNRdB:.3f} dB\n"
+        f"CNR: {CNRdB:.3f} dB",
         transform=save_ax.transAxes,
         va="top",
         ha="left",
@@ -827,7 +764,7 @@ if Save:
     )
 
     save_ax.set_title(
-        f"PD {roi_image_index + 1} — {ACQUISITION}"
+        f"Composite PD (200 IQ frames)\n{ACQUISITION}"
     )
 
     save_ax.legend(loc="lower right")
@@ -847,7 +784,11 @@ if Save:
 
     plt.close(save_fig)
 
-    print(f"\nSaved PD image: {save_path}")
+    print(f"\nSaved composite PD image: {save_path}")
 
+
+# ==================================================
+# KEEP WINDOWS OPEN
+# ==================================================
 
 plt.show()
